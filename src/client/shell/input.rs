@@ -508,7 +508,9 @@ impl ClientShellState {
         match plan {
             crate::input::RepeatPlan::Forwarded(target) => {
                 let pane_blocked_by_popup = matches!(&target, ClientInputTarget::Pane(_))
-                    && (self.popup_pending || self.popup_terminal_id.is_some());
+                    && (self.popup_pending
+                        || self.popup_terminal_id.is_some()
+                        || self.prompt_editor_active());
                 if !pane_blocked_by_popup {
                     self.push_pane_key(target, key, outcome);
                 }
@@ -561,7 +563,8 @@ impl ClientShellState {
         }
         matches!(
             self.overlay.as_ref(),
-            Some(ClientShellOverlay::Rename(_))
+            Some(ClientShellOverlay::PromptComposer)
+                | Some(ClientShellOverlay::Rename(_))
                 | Some(ClientShellOverlay::WorktreeCreate(
                     ClientWorktreeCreateOverlay {
                         creating: false,
@@ -702,6 +705,14 @@ impl ClientShellState {
                     self.mode = return_mode;
                     outcome.repaint = true;
                     self.record_binding(binding, outcome);
+                    return None;
+                }
+                // Client-local default; configured prefix bindings take precedence.
+                if key.code == KeyCode::Enter
+                    && key.modifiers.is_empty()
+                    && key.kind == KeyEventKind::Press
+                {
+                    self.open_prompt_composer(outcome);
                     return None;
                 }
                 self.mode = return_mode;
@@ -1068,6 +1079,10 @@ impl ClientShellState {
         ClientInputContext {
             mode: self.mode,
             overlay: self.overlay.as_ref().map(ClientShellOverlay::kind),
+            prompt_target: self
+                .prompt_editor_active()
+                .then(|| self.prompt_target.clone())
+                .flatten(),
             popup_terminal_id: self.popup_input_target().and_then(|target| match target {
                 ClientInputTarget::Popup(terminal_id) => Some(terminal_id),
                 ClientInputTarget::Pane(_) => None,
@@ -1081,6 +1096,11 @@ impl ClientShellState {
     }
 
     pub(super) fn focused_pane_id(&self) -> Option<String> {
+        if self.prompt_terminal_override {
+            if let Some(target) = &self.prompt_target {
+                return Some(target.pane_id.clone());
+            }
+        }
         self.snapshot
             .as_deref()
             .and_then(|snapshot| snapshot.focused_pane_id.clone())
@@ -1160,7 +1180,7 @@ impl ClientShellState {
             .or_else(|| self.input_leases.remove_sole_text_press(LOCAL_INPUT_SOURCE))
     }
 
-    fn popup_input_target(&self) -> Option<ClientInputTarget> {
+    pub(super) fn popup_input_target(&self) -> Option<ClientInputTarget> {
         self.popup_terminal_id
             .as_ref()
             .map(|terminal_id| ClientInputTarget::Popup(terminal_id.clone()))

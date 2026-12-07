@@ -195,6 +195,9 @@ impl ClientShellState {
         endpoint_id: &ClientEndpointId,
         methods: Option<Vec<String>>,
     ) {
+        if endpoint_id == &self.active_endpoint_id {
+            self.prompt_insets_dirty = true;
+        }
         let methods = methods.map(|methods| methods.into_iter().collect::<HashSet<_>>());
         if let Some(endpoint) = self
             .endpoints
@@ -697,6 +700,7 @@ impl ClientShellState {
     }
 
     fn apply_cached_endpoint_snapshot(&mut self, endpoint_id: &ClientEndpointId) {
+        self.prompt_local_repaint = false;
         let Some((snapshot, generation)) = self
             .endpoints
             .iter()

@@ -205,6 +205,7 @@ mod tests {
             "plugin.pane.open",
             "plugin.pane.focus",
             "plugin.pane.close",
+            "agent.prompt.submit",
         ]
         .into_iter()
         .collect::<BTreeSet<_>>();

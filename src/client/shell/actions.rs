@@ -567,6 +567,19 @@ impl ClientShellState {
             }
         }
         match pending.kind {
+            PendingEndpointKind::PaneInsetsSet => {
+                self.prompt_insets_in_flight = false;
+                if !matches!(result, Ok(crate::api::schema::ResponseResult::Ok {})) {
+                    self.prompt_insets_dirty = true;
+                    self.prompt_insets_retry_at =
+                        Some(std::time::Instant::now() + std::time::Duration::from_secs(1));
+                }
+                return (true, Vec::new());
+            }
+            PendingEndpointKind::PromptSubmit { target, revision } => {
+                self.complete_prompt_submission(target, revision, result);
+                return (true, Vec::new());
+            }
             PendingEndpointKind::Generic => {}
             PendingEndpointKind::PaneLinkResolve { .. } => unreachable!("handled above"),
             PendingEndpointKind::ProductAnnouncementDismiss { version, id } => {

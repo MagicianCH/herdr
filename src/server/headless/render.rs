@@ -541,7 +541,7 @@ impl HeadlessServer {
                     }) {
                         continue;
                     }
-                    crate::ui::resize_tab_surface(
+                    crate::ui::resize_tab_surface_with_insets(
                         &self.app.state,
                         &self.app.terminal_runtimes,
                         target.workspace_index,
@@ -552,6 +552,7 @@ impl HeadlessServer {
                         } else {
                             crate::kitty_graphics::HostCellSize::default()
                         },
+                        &client.shell_pane_bottom_insets,
                     );
                 }
             }
@@ -599,6 +600,7 @@ impl HeadlessServer {
                     render_cell_size,
                     &shell_graphics_delivery,
                     client_id,
+                    &self.clients[&client_id].shell_pane_bottom_insets,
                 );
                 crate::render_prof::duration_since(
                     "full_render.render_tab_surface_virtual",

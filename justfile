@@ -92,6 +92,10 @@ build:
 bench-render-scale:
     cargo test --release --locked --bin herdr render_scale_profile -- --ignored --nocapture --test-threads=1
 
+# Profile client-local prompt redraws at fixed geometry with 1 and 15 populated panes.
+bench-local-prompt:
+    cargo test --release --locked --bin herdr prompt_composer_render_scale_profile -- --ignored --nocapture --test-threads=1
+
 # Profile terminal target name resolution at increasing pane counts.
 bench-terminal-targets:
     cargo test --release --locked --bin herdr terminal_target_lookup_profile -- --ignored --nocapture --test-threads=1

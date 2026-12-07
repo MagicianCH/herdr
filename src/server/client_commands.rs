@@ -247,6 +247,14 @@ mod tests {
         let mut actual = endpoint_method_shape_digests();
         // Freeze additive methods separately without rewriting the published fixture.
         assert_eq!(
+            actual.remove("client.pane_insets.set").as_deref(),
+            Some("f15ff0ee8d3cbcb02f2e15a7150fd3d39d080c6c5ac8ba5a2b08302ed35fc00f")
+        );
+        assert_eq!(
+            actual.remove("agent.prompt.submit").as_deref(),
+            Some("cdc790b2ee0aef6115af404d26aeeca7cadcf1b4d998bb233b46802098c804dd")
+        );
+        assert_eq!(
             actual.remove("pane.clear").as_deref(),
             Some("0301d288ba198ddaa427dd7421c71911cccaf4ea03544531efa8b67ca21b08f6")
         );

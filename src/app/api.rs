@@ -1143,7 +1143,14 @@ impl App {
                 return self.handle_agent_view_clear(request.id, params);
             }
             Method::AgentStart(params) => return self.handle_agent_start(request.id, params),
-            Method::AgentPrompt(_) => {
+            Method::ClientPaneInsetsSet(_) => {
+                return responses::encode_error(
+                    request.id,
+                    "connection_local_only",
+                    "pane viewport insets require the client endpoint connection",
+                );
+            }
+            Method::AgentPrompt(_) | Method::AgentPromptSubmit(_) => {
                 return responses::encode_error(
                     request.id,
                     "invalid_request",

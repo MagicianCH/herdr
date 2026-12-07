@@ -29,6 +29,10 @@ Press `prefix+?` at any time to see every active binding. Press `/` in the keybi
 
 These cover most daily movement. Everything else can stay on the mouse.
 
+For high-latency SSH connections, choose **local prompt** in the global menu, or press `prefix+enter` when that chord is not assigned to a custom binding. Each pane has its own fixed local input area and draft. Switching tabs keeps open editors and drafts; clicking another terminal only changes focus. `Shift+Enter` (or `Alt+Enter`) inserts a newline and `Enter` submits the complete prompt to the editor's bound pane. `Esc` or **Terminal** returns keyboard focus to that terminal while leaving its editor visible. **Close** explicitly hides that pane's input area and keeps its draft. Only opening, closing, or resizing changes the terminal viewport; neighboring panes keep their full height. The TUI client must run on your local computer. The server must advertise `client.pane_insets.set`.
+
+Submission requires a server advertising `agent.prompt.submit` and a recognized foreground agent. An agent blocked on approval or other interactive input must be handled in direct mode. Multiline submission requires a safe paste path. Drafts are memory-only, scoped to the machine, server boot, and pane; closing the client discards them. Keep the remote input field empty before submitting. A delivery confirmation means text and Enter reached the terminal, not that the agent has completed its work. If a connection fails during submission, the draft remains and is never retried automatically; inspect the terminal before retrying. The outer terminal must report modified Enter keys for `Shift+Enter` to work. If it cannot, use `Alt+Enter` or paste multiline text.
+
 ## The rest, by task
 
 Panes:

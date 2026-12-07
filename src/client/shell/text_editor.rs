@@ -8,6 +8,8 @@ pub(super) struct TextEditor {
     cursor: usize,
     replace_on_type: bool,
     killed: String,
+    multiline: bool,
+    max_bytes: Option<usize>,
 }
 
 impl std::ops::Deref for TextEditor {
@@ -30,6 +32,24 @@ impl From<&str> for TextEditor {
 }
 
 impl TextEditor {
+    pub(super) fn multiline(max_bytes: usize) -> Self {
+        Self {
+            multiline: true,
+            max_bytes: Some(max_bytes),
+            ..Self::default()
+        }
+    }
+
+    pub(super) fn cursor_byte(&self) -> usize {
+        self.cursor
+    }
+
+    pub(super) fn set_cursor_byte(&mut self, cursor: usize) {
+        self.cursor = cursor.min(self.text.len());
+        self.replace_on_type = false;
+        self.repair_cursor();
+    }
+
     pub fn new(text: &str, replace_on_type: bool) -> Self {
         let mut editor = Self::default();
         editor.insert(text);
@@ -75,14 +95,26 @@ impl TextEditor {
                     if chars.peek() == Some(&'\n') {
                         chars.next();
                     }
-                    normalized.push(' ');
+                    normalized.push(if self.multiline { '\n' } else { ' ' });
                 }
-                '\n' | '\t' => normalized.push(' '),
+                '\n' => normalized.push(if self.multiline { '\n' } else { ' ' }),
+                '\t' => normalized.push(' '),
                 ch if !ch.is_control() => normalized.push(ch),
                 _ => {}
             }
         }
         if normalized.is_empty() {
+            return false;
+        }
+        let existing_len = if self.replace_on_type {
+            0
+        } else {
+            self.text.len()
+        };
+        if self
+            .max_bytes
+            .is_some_and(|limit| existing_len.saturating_add(normalized.len()) > limit)
+        {
             return false;
         }
         let content_changed = !self.replace_on_type || self.text != normalized;

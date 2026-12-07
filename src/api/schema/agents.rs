@@ -6,6 +6,14 @@ use super::common::{AgentStatus, ReadFormat, ReadSource};
 use crate::cli::agent::bindings;
 use crate::cli::projection::{cli_params, Field};
 
+/// Submit a complete prompt without waiting for the agent's response.
+/// This separately advertised method has no agent.prompt wait semantics.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct AgentPromptSubmitParams {
+    pub pane_id: String,
+    pub text: String,
+}
+
 cli_params! {
     #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
     pub struct AgentReadParams => AgentReadProjection {

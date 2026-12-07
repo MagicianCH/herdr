@@ -161,6 +161,8 @@ pub(crate) struct ClientConnection {
     pub(crate) render_pending: bool,
     /// Whether this connection receives pane surfaces and may affect presentation state.
     pub(crate) shell_surface_active: bool,
+    /// Presentation-only viewport reservations owned by this connection.
+    pub(crate) shell_pane_bottom_insets: HashMap<crate::layout::PaneId, u16>,
     /// Whether this shell wants host mouse capture without pane demand.
     pub(crate) shell_mouse_capture: bool,
     /// Last host mouse capture mode sent to this client.
@@ -239,6 +241,7 @@ impl ClientConnection {
             host_keyboard_report_all_active: None,
             render_pending: false,
             shell_surface_active: true,
+            shell_pane_bottom_insets: HashMap::new(),
             shell_mouse_capture: false,
             host_mouse_capture_active: None,
             host_sgr_pixels_active: None,

@@ -248,6 +248,7 @@ impl HeadlessServer {
         matches!(
             method,
             Method::AgentFocus(_)
+                | Method::AgentPromptSubmit(_)
                 | Method::CommandInvoke(_)
                 | Method::LayoutSetSplitRatio(_)
                 | Method::PaneClose(_)
@@ -580,24 +581,26 @@ impl HeadlessServer {
         if self.app_client_count() == 1 {
             for (workspace_index, workspace) in self.app.state.workspaces.iter().enumerate() {
                 for tab_index in 0..workspace.tabs.len() {
-                    crate::ui::resize_tab_surface(
+                    crate::ui::resize_tab_surface_with_insets(
                         &self.app.state,
                         &self.app.terminal_runtimes,
                         workspace_index,
                         tab_index,
                         area,
                         cell_size,
+                        &client.shell_pane_bottom_insets,
                     );
                 }
             }
         } else {
-            crate::ui::compute_tab_surface_for(
+            crate::ui::compute_tab_surface_with_insets(
                 &self.app.state,
                 &self.app.terminal_runtimes,
                 Some(target),
                 area,
                 true,
                 cell_size,
+                &client.shell_pane_bottom_insets,
             );
         }
         if self

@@ -36,6 +36,51 @@ impl HeadlessServer {
             return false;
         }
         let surface_active = client.shell_surface_active;
+        if let api::schema::Method::ClientPaneInsetsSet(params) = &request.method {
+            let mut insets = std::collections::HashMap::new();
+            let valid = params.panes.len() <= 512
+                && params.panes.iter().all(|entry| {
+                    if entry.bottom_rows > 64 {
+                        return false;
+                    }
+                    let Some((_, pane_id)) = self.app.parse_pane_id(&entry.pane_id) else {
+                        return false;
+                    };
+                    insets.insert(pane_id, entry.bottom_rows).is_none()
+                });
+            if !valid {
+                self.send_to_client(
+                    client_id,
+                    crate::server::client_commands::error_message(
+                        boot_id,
+                        request_id,
+                        "invalid_params",
+                        "invalid or duplicate pane viewport inset",
+                    ),
+                );
+                return false;
+            }
+            let Some(client) = self.clients.get_mut(&client_id) else {
+                return false;
+            };
+            let changed = client.shell_pane_bottom_insets != insets;
+            if changed {
+                client.shell_pane_bottom_insets = insets;
+                client.request_recompute();
+            }
+            if changed && surface_active && !self.claim_shell_tab_geometry(client_id, false) {
+                self.resize_shell_tab_if_controller(client_id, false);
+            }
+            self.send_to_client(
+                client_id,
+                crate::server::client_commands::success_message_with_result(
+                    boot_id,
+                    request_id,
+                    api::schema::ResponseResult::Ok {},
+                ),
+            );
+            return changed;
+        }
         if let api::schema::Method::ClientShellSurfaceSet(params) = &request.method {
             let Some((changed, projection_revision)) =
                 self.set_client_shell_surface_active(client_id, params.active)

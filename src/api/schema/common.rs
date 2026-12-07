@@ -74,6 +74,19 @@ pub struct ClientShellSurfaceSetParams {
     pub active: bool,
 }
 
+/// Connection-local space reserved below a pane's terminal viewport.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct ClientPaneInset {
+    pub pane_id: String,
+    pub bottom_rows: u16,
+}
+
+/// Replaces only the requesting connection's pane viewport insets.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct ClientPaneInsetsSetParams {
+    pub panes: Vec<ClientPaneInset>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum SplitDirection {

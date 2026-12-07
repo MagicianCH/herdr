@@ -781,6 +781,25 @@ async fn run_client_loop(
                 supervisors.retry_now(&endpoint_id, now);
             }
         }
+        if let Some(shell) = state
+            .shell
+            .as_mut()
+            .filter(|_| write_stream.active_surface_available() && pending_activation.is_none())
+        {
+            let outcome = shell.take_prompt_layout_input();
+            if !outcome.actions.is_empty() {
+                finish_client_shell_input(
+                    &mut state,
+                    outcome,
+                    None,
+                    &mut write_stream,
+                    &mut pending_activation,
+                    &mut endpoint_commands,
+                    &mut prefix_input_source,
+                    &mut scheduled_activation,
+                )?;
+            }
+        }
         if let Some(shell) = state.shell.as_ref() {
             supervisors.spawn_due(
                 now,

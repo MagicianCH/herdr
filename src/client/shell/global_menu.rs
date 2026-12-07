@@ -2,6 +2,7 @@ use super::*;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum ClientGlobalMenuAction {
+    LocalPrompt,
     Binding(crate::input::KeybindAction),
     WhatsNew,
 }
@@ -50,6 +51,7 @@ pub(super) fn global_menu_items(
         "detach",
         ClientGlobalMenuAction::Binding(crate::input::KeybindAction::Detach),
     ));
+    items.push(("local prompt", ClientGlobalMenuAction::LocalPrompt));
     items
 }
 
@@ -100,6 +102,7 @@ impl ClientShellState {
         }
         self.overlay = None;
         match action {
+            ClientGlobalMenuAction::LocalPrompt => self.open_prompt_composer(outcome),
             ClientGlobalMenuAction::Binding(binding) => {
                 self.record_binding(crate::input::KeybindMatch::Action(binding), outcome)
             }

@@ -57,6 +57,26 @@ pub(crate) fn compute_tab_surface_for(
     resize_panes: bool,
     cell_size: crate::kitty_graphics::HostCellSize,
 ) -> TabSurfaceLayout {
+    compute_tab_surface_with_insets(
+        app,
+        terminal_runtimes,
+        target,
+        area,
+        resize_panes,
+        cell_size,
+        &std::collections::HashMap::new(),
+    )
+}
+
+pub(crate) fn compute_tab_surface_with_insets(
+    app: &AppState,
+    terminal_runtimes: &TerminalRuntimeRegistry,
+    target: Option<TabSurfaceTarget>,
+    area: Rect,
+    resize_panes: bool,
+    cell_size: crate::kitty_graphics::HostCellSize,
+    bottom_insets: &std::collections::HashMap<crate::layout::PaneId, u16>,
+) -> TabSurfaceLayout {
     let tab = target.and_then(|target| {
         app.workspaces
             .get(target.workspace_index)?
@@ -81,6 +101,7 @@ pub(crate) fn compute_tab_surface_for(
             area,
             resize_panes,
             cell_size,
+            bottom_insets,
         )
     });
 
@@ -99,6 +120,26 @@ pub(crate) fn resize_tab_surface(
     area: Rect,
     cell_size: crate::kitty_graphics::HostCellSize,
 ) {
+    resize_tab_surface_with_insets(
+        app,
+        terminal_runtimes,
+        workspace_index,
+        tab_index,
+        area,
+        cell_size,
+        &std::collections::HashMap::new(),
+    );
+}
+
+pub(crate) fn resize_tab_surface_with_insets(
+    app: &AppState,
+    terminal_runtimes: &TerminalRuntimeRegistry,
+    workspace_index: usize,
+    tab_index: usize,
+    area: Rect,
+    cell_size: crate::kitty_graphics::HostCellSize,
+    bottom_insets: &std::collections::HashMap<crate::layout::PaneId, u16>,
+) {
     let Some(tab) = app
         .workspaces
         .get(workspace_index)
@@ -113,6 +154,7 @@ pub(crate) fn resize_tab_surface(
         tab,
         area,
         cell_size,
+        bottom_insets,
     );
 }
 
@@ -284,5 +326,97 @@ mod tests {
             .iter()
             .any(|(_, symbol, link)| { symbol == "L" && link == uri }));
         assert!(tab_surface_cursor(&app, &TerminalRuntimeRegistry::new(), surface_view,).is_some());
+    }
+}
+
+#[cfg(test)]
+mod inset_tests {
+    use super::*;
+    use std::collections::HashMap;
+    #[tokio::test]
+    async fn viewport_insets_only_resize_their_own_pane_and_preserve_scroll_geometry() {
+        for direction in [
+            ratatui::layout::Direction::Horizontal,
+            ratatui::layout::Direction::Vertical,
+        ] {
+            let mut workspace = crate::workspace::Workspace::test_new("insets");
+            let left = workspace.tabs[0].root_pane;
+            let right = workspace.test_split(direction);
+            for pane in [left, right] {
+                workspace.insert_test_runtime(
+                    pane,
+                    crate::terminal::TerminalRuntime::test_with_screen_bytes(40, 20, b"output"),
+                );
+            }
+            let mut app = AppState::test_new();
+            app.workspaces = vec![workspace];
+            app.active = Some(0);
+            let registry = TerminalRuntimeRegistry::new();
+            let target = Some(TabSurfaceTarget {
+                workspace_index: 0,
+                tab_index: 0,
+            });
+            let area = Rect::new(0, 0, 100, 50);
+            let cell = crate::kitty_graphics::HostCellSize::default();
+            let baseline = compute_tab_surface_for(&app, &registry, target, area, true, cell);
+            let before_right = app
+                .runtime_for_pane_in_workspace(&registry, 0, right)
+                .unwrap()
+                .current_size();
+            let insets = HashMap::from([(left, 8)]);
+            let layout =
+                compute_tab_surface_with_insets(&app, &registry, target, area, true, cell, &insets);
+            for pane in &layout.pane_infos {
+                let old = baseline
+                    .pane_infos
+                    .iter()
+                    .find(|old| old.id == pane.id)
+                    .unwrap();
+                assert_eq!(pane.rect, old.rect);
+                if pane.id == left {
+                    assert_eq!(pane.inner_rect.height, old.inner_rect.height - 8);
+                } else {
+                    assert_eq!(pane.inner_rect, old.inner_rect);
+                }
+                if let Some(scrollbar) = pane.scrollbar_rect {
+                    assert_eq!(scrollbar.height, pane.inner_rect.height);
+                }
+            }
+            assert_eq!(
+                app.runtime_for_pane_in_workspace(&registry, 0, right)
+                    .unwrap()
+                    .current_size(),
+                before_right
+            );
+            let cleared = compute_tab_surface_with_insets(
+                &app,
+                &registry,
+                target,
+                area,
+                true,
+                cell,
+                &HashMap::new(),
+            );
+            assert_eq!(
+                cleared.pane_infos[0].inner_rect,
+                baseline.pane_infos[0].inner_rect
+            );
+            let tiny = compute_tab_surface_with_insets(
+                &app,
+                &registry,
+                target,
+                Rect::new(0, 0, 20, 12),
+                true,
+                cell,
+                &HashMap::from([(left, u16::MAX)]),
+            );
+            let inner = tiny
+                .pane_infos
+                .iter()
+                .find(|pane| pane.id == left)
+                .unwrap()
+                .inner_rect;
+            assert!(inner.height >= crate::pane::MIN_PANE_ROWS);
+        }
     }
 }

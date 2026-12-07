@@ -84,8 +84,17 @@ impl App {
         request: crate::api::schema::Request,
         respond_to: std::sync::mpsc::Sender<String>,
     ) -> bool {
-        let crate::api::schema::Method::AgentPrompt(params) = request.method else {
-            return false;
+        let (params, composed) = match request.method {
+            crate::api::schema::Method::AgentPrompt(params) => (params, false),
+            crate::api::schema::Method::AgentPromptSubmit(params) => (
+                AgentPromptParams {
+                    target: params.pane_id,
+                    text: params.text,
+                    wait: None,
+                },
+                true,
+            ),
+            _ => return false,
         };
         let validated = match self.validate_agent_prompt(request.id, &params) {
             Ok(validated) => validated,
@@ -94,6 +103,19 @@ impl App {
                 return true;
             }
         };
+        if composed && params.text.contains(['\n', '\r']) {
+            let safe_paste = self
+                .lookup_runtime_sender(validated.ws_idx, validated.pane_id)
+                .is_some_and(|runtime| runtime.bracketed_paste_enabled());
+            if !safe_paste {
+                let _ = respond_to.send(encode_error(
+                    validated.id,
+                    "multiline_paste_unavailable",
+                    "the agent has not enabled multiline paste; use direct terminal input",
+                ));
+                return true;
+            }
+        }
         // Start the completion waiter before submitting, so a refused thread
         // fails the request while nothing has been sent yet.
         let (handoff_tx, handoff_rx) = std::sync::mpsc::channel::<(
@@ -670,6 +692,63 @@ mod tests {
         let error: crate::api::schema::ErrorResponse = serde_json::from_str(&rejected).unwrap();
         assert_eq!(error.error.code, "agent_not_found");
         assert!(rx.try_recv().is_err());
+    }
+
+    #[tokio::test]
+    async fn agent_prompt_submit_preserves_multiline_and_rejects_unsafe_or_blocked_input() {
+        for (bracketed, state, expected_error) in [
+            (true, AgentState::Idle, None),
+            (false, AgentState::Idle, Some("multiline_paste_unavailable")),
+            (true, AgentState::Blocked, Some("agent_blocked")),
+        ] {
+            let mut app = app_with_agent();
+            let pane_id = app.state.workspaces[0].tabs[0].root_pane;
+            let terminal_id = app.state.workspaces[0].tabs[0].panes[&pane_id]
+                .attached_terminal_id
+                .clone();
+            app.state
+                .terminals
+                .get_mut(&terminal_id)
+                .unwrap()
+                .set_detected_state(Some(Agent::OpenCode), state);
+            let (runtime, mut writes) =
+                crate::terminal::TerminalRuntime::test_with_channel_and_scrollback_bytes(
+                    80, 24, 0, b"", 2,
+                );
+            if bracketed {
+                runtime.test_process_pty_bytes(b"\x1b[?2004h");
+            }
+            app.state.insert_test_runtime(pane_id, runtime);
+            let (respond_to, response_rx) = std::sync::mpsc::channel();
+            let target = app.public_pane_id(0, pane_id).unwrap();
+            assert!(app.handle_deferred_agent_api_request(
+                crate::api::schema::Request {
+                    id: "composed-prompt".into(),
+                    method: crate::api::schema::Method::AgentPromptSubmit(
+                        crate::api::schema::AgentPromptSubmitParams {
+                            pane_id: target,
+                            text: "中文🙂\nsecond line".into(),
+                        }
+                    ),
+                },
+                respond_to
+            ));
+            let response: serde_json::Value =
+                serde_json::from_str(&response_rx.recv_timeout(Duration::from_secs(2)).unwrap())
+                    .unwrap();
+            if let Some(code) = expected_error {
+                assert_eq!(response["error"]["code"], code);
+                assert!(writes.try_recv().is_err(), "rejections must write no input");
+            } else {
+                assert_eq!(response["result"]["type"], "agent_prompted");
+                assert_eq!(
+                    writes.try_recv().unwrap(),
+                    Bytes::from_static("\x1b[200~中文🙂\nsecond line\x1b[201~".as_bytes())
+                );
+                assert_eq!(writes.try_recv().unwrap(), Bytes::from_static(b"\r"));
+                assert!(writes.try_recv().is_err());
+            }
+        }
     }
 
     #[tokio::test]

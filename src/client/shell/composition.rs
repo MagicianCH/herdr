@@ -20,7 +20,7 @@ fn restore_mode_bar(
 }
 
 impl ClientShellState {
-    fn compose_unavailable(&mut self, cols: u16, rows: u16) -> FrameData {
+    pub(super) fn compose_unavailable(&mut self, cols: u16, rows: u16) -> FrameData {
         let layout = self.layout(cols, rows);
         let mut buffer = Buffer::empty(Rect::new(0, 0, cols, rows));
         buffer.set_style(
@@ -159,18 +159,19 @@ impl ClientShellState {
             self.reveal_mobile_workspace = true;
         }
         self.last_composed_size = Some((cols, rows));
+        if self.prompt_editor_active() && self.prompt_local_repaint {
+            self.prompt_local_repaint = false;
+            return Some(self.compose_prompt_fallback(cols, rows));
+        }
         let valid_navigation_target = self.mode == ClientShellMode::Navigate
             && self
                 .navigate_workspace_id
                 .as_ref()
                 .is_some_and(|target| self.navigation_target_valid(target));
-        let pending_workspace_highlight =
-            self.pending_workspace_highlight.as_ref().filter(|pending| {
-                self.mode != ClientShellMode::Navigate
-                    && pending.target.endpoint_id == self.active_endpoint_id
-                    && self.navigation_target_valid(&pending.target)
-            });
         if self.snapshot.is_none() || self.pane_surface.is_none() {
+            if self.prompt_editor_active() {
+                return Some(self.compose_prompt_fallback(cols, rows));
+            }
             return Some(self.compose_unavailable(cols, rows).into());
         }
         let snapshot = self.snapshot.as_deref()?;
@@ -179,12 +180,29 @@ impl ClientShellState {
         if self.pending_pane_surface.is_some()
             || self.pane_surface_generation != self.active_snapshot_generation
         {
+            if self.prompt_editor_active() {
+                self.hits = ShellHitMap::default();
+                return Some(self.compose_prompt_fallback(cols, rows));
+            }
             return None;
         }
         let surface = self.pane_surface.as_ref()?;
         if snapshot.revision != surface.projection_revision {
+            if self.prompt_editor_active() {
+                self.hits = ShellHitMap::default();
+                return Some(self.compose_prompt_fallback(cols, rows));
+            }
             return None;
         }
+        self.update_prompt_areas(cols, rows);
+        let pending_workspace_highlight =
+            self.pending_workspace_highlight.as_ref().filter(|pending| {
+                self.mode != ClientShellMode::Navigate
+                    && pending.target.endpoint_id == self.active_endpoint_id
+                    && self.navigation_target_valid(&pending.target)
+            });
+        let snapshot = self.snapshot.as_deref()?;
+        let surface = self.pane_surface.as_ref()?;
         let layout = self.layout(cols, rows);
         if self.last_tab_bar_width != Some(layout.tab_bar.width) {
             self.last_tab_bar_width = Some(layout.tab_bar.width);
@@ -642,7 +660,27 @@ impl ClientShellState {
         if let Some(bar) = mode_bar {
             occlusion.cover(bar);
         }
-        if let Some(overlay) = self.overlay.as_ref() {
+        if self.prompt_visible() {
+            for (_, area) in &self.prompt_areas {
+                occlusion.cover(*area);
+            }
+            let mut cached = frame.clone();
+            cached.graphics.clear();
+            self.prompt_background = Some(cached);
+            let mut composed = frame.to_ratatui_buffer()?;
+            let editor_cursor = self.render_prompt_composer(&mut composed, cols, rows);
+            let cursor = if self.prompt_editor_active() {
+                editor_cursor
+            } else {
+                frame.cursor.clone()
+            };
+            frame.replace_from_ratatui_buffer_preserving_effects(&composed, cursor);
+        }
+        if let Some(overlay) = self
+            .overlay
+            .as_ref()
+            .filter(|overlay| !matches!(overlay, ClientShellOverlay::PromptComposer))
+        {
             let mut composed = frame.to_ratatui_buffer()?;
             let cursor = if let ClientShellOverlay::ContextMenu(menu) = overlay {
                 let rendered =
@@ -715,10 +753,18 @@ impl ClientShellState {
                 .min(u16::try_from(self.hits.release_notes_max_scroll).unwrap_or(u16::MAX));
         }
         if self.endpoint_status(&self.active_endpoint_id) != Some(ClientEndpointStatus::Online) {
-            frame.cursor = None;
+            if !self.prompt_editor_active() {
+                frame.cursor = None;
+            }
             self.hits.panes.clear();
             self.hits.pane_splits.clear();
             self.hits.popup = None;
+        }
+        // Retained output remains readable while the server resizes. Its old
+        // coordinates must not receive mouse input in the new layout.
+        if self.prompt_resize_pending {
+            self.hits.panes.clear();
+            self.hits.pane_splits.clear();
         }
         let graphics = self.compose_graphics(layout, &occlusion);
         Some(crate::client::frame_output::ComposedFrame { frame, graphics })

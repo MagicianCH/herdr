@@ -145,6 +145,8 @@ operations::define_operations! {
     PluginPaneOpen(PluginPaneOpenParams) => "plugin.pane.open", true, false;
     PluginPaneFocus(PluginPaneFocusParams) => "plugin.pane.focus", true, false;
     PluginPaneClose(PluginPaneCloseParams) => "plugin.pane.close", true, false;
+    AgentPromptSubmit(AgentPromptSubmitParams) => "agent.prompt.submit", true, true;
+    ClientPaneInsetsSet(ClientPaneInsetsSetParams) => "client.pane_insets.set", false, true;
 }
 
 #[cfg(test)]

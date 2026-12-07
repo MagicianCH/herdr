@@ -8428,3 +8428,108 @@ fn no_handle_internal_event_bypass_in_module() {
         bypass_lines.join("\n  ")
     );
 }
+
+#[tokio::test]
+async fn pane_insets_are_connection_local_idempotent_and_reject_stale_or_invalid_requests() {
+    let mut server = test_headless_server();
+    let _input = install_focused_test_runtime(&mut server, b"");
+    let pane_id = server.app.session_snapshot().focused_pane_id.unwrap();
+    let mut receivers = Vec::new();
+    for client_id in [71, 72] {
+        let (writer, control, render) = test_client_writer();
+        server.handle_server_event(ServerEvent::ClientShellConnected {
+            surface_reuse: false,
+            surface_delta: false,
+            surface_scroll: false,
+            client_id,
+            surface_cols: 100,
+            surface_rows: 40,
+            cell_width_px: 0,
+            cell_height_px: 0,
+            pixel_mouse: false,
+            direct_graphics: false,
+            endpoint_keybindings: false,
+            mouse_capture: false,
+            surface_active: true,
+            writer,
+        });
+        receivers.push((control, render));
+    }
+    let request = |boot_id: String, panes: Vec<api::schema::ClientPaneInset>| {
+        ServerEvent::ClientShellEndpointRequest {
+            client_id: 71,
+            boot_id,
+            request: Box::new(api::schema::Request {
+                id: "insets-test".into(),
+                method: api::schema::Method::ClientPaneInsetsSet(
+                    api::schema::ClientPaneInsetsSetParams { panes },
+                ),
+            }),
+        }
+    };
+    let entry = api::schema::ClientPaneInset {
+        pane_id: pane_id.clone(),
+        bottom_rows: 8,
+    };
+    let boot = server.client_shell_boot_id.clone();
+    assert!(server.handle_server_event(request(boot.clone(), vec![entry.clone()])));
+    let (_, internal) = server.app.parse_pane_id(&pane_id).unwrap();
+    assert_eq!(
+        server.clients[&71].shell_pane_bottom_insets.get(&internal),
+        Some(&8)
+    );
+    assert!(server.clients[&72].shell_pane_bottom_insets.is_empty());
+    let reserved_size = server
+        .app
+        .state
+        .runtime_for_pane_in_workspace(&server.app.terminal_runtimes, 0, internal)
+        .unwrap()
+        .current_size();
+    let tab_id = server.shell_tab_id_for_client(71).unwrap();
+    server.claim_shell_tab_geometry(72, false);
+    assert_eq!(server.tab_geometry_controllers.get(&tab_id), Some(&72));
+    let (respond_to, _response) = std::sync::mpsc::channel();
+    server.handle_client_shell_api_request(
+        71,
+        api::ApiRequestMessage {
+            request: api::schema::Request {
+                id: "submit-geometry".into(),
+                method: api::schema::Method::AgentPromptSubmit(
+                    api::schema::AgentPromptSubmitParams {
+                        pane_id: pane_id.clone(),
+                        text: "not delivered to an unrecognized shell".into(),
+                    },
+                ),
+            },
+            respond_to,
+            response_write_complete: None,
+        },
+    );
+    assert_eq!(server.tab_geometry_controllers.get(&tab_id), Some(&71));
+    assert_eq!(
+        server
+            .app
+            .state
+            .runtime_for_pane_in_workspace(&server.app.terminal_runtimes, 0, internal)
+            .unwrap()
+            .current_size(),
+        reserved_size
+    );
+    assert!(server.clients[&72].shell_pane_bottom_insets.is_empty());
+    assert!(!server.handle_server_event(request(boot.clone(), vec![entry.clone()])));
+    assert!(!server.handle_server_event(request("earlier-boot".into(), Vec::new())));
+    assert!(!server.handle_server_event(request(boot.clone(), vec![entry.clone(), entry.clone()])));
+    assert!(!server.handle_server_event(request(
+        boot.clone(),
+        vec![api::schema::ClientPaneInset {
+            bottom_rows: 65,
+            ..entry
+        }]
+    )));
+    assert_eq!(
+        server.clients[&71].shell_pane_bottom_insets.get(&internal),
+        Some(&8)
+    );
+    assert!(server.handle_server_event(request(boot, Vec::new())));
+    assert!(server.clients[&71].shell_pane_bottom_insets.is_empty());
+}

@@ -56,6 +56,8 @@ pub(crate) fn render_client_overlay(
         }
     }
     match o {
+        // The local editor occupies reserved space and is composed separately.
+        ClientShellOverlay::PromptComposer => None,
         ClientShellOverlay::Onboarding => render_onboarding_overlay(b, k, p),
         ClientShellOverlay::ProductAnnouncement(v) => render_product_announcement_overlay(b, v, p),
         ClientShellOverlay::ReleaseNotes(v) => {

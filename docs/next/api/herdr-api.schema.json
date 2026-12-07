@@ -1253,6 +1253,22 @@
           ],
           "type": "object"
         },
+        "AgentPromptSubmitParams": {
+          "description": "Submit a complete prompt without waiting for the agent's response.\nThis separately advertised method has no agent.prompt wait semantics.",
+          "properties": {
+            "pane_id": {
+              "type": "string"
+            },
+            "text": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "pane_id",
+            "text"
+          ],
+          "type": "object"
+        },
         "AgentPromptWaitOptions": {
           "properties": {
             "timeout_ms": {
@@ -1692,6 +1708,40 @@
           },
           "required": [
             "target"
+          ],
+          "type": "object"
+        },
+        "ClientPaneInset": {
+          "description": "Connection-local space reserved below a pane's terminal viewport.",
+          "properties": {
+            "bottom_rows": {
+              "format": "uint16",
+              "maximum": 65535,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "pane_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "pane_id",
+            "bottom_rows"
+          ],
+          "type": "object"
+        },
+        "ClientPaneInsetsSetParams": {
+          "description": "Replaces only the requesting connection's pane viewport insets.",
+          "properties": {
+            "panes": {
+              "items": {
+                "$ref": "#/schemas/request/$defs/ClientPaneInset"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "panes"
           ],
           "type": "object"
         },
@@ -6305,6 +6355,38 @@
             },
             "params": {
               "$ref": "#/schemas/request/$defs/PluginPaneCloseParams"
+            }
+          },
+          "required": [
+            "method",
+            "params"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "method": {
+              "const": "agent.prompt.submit",
+              "type": "string"
+            },
+            "params": {
+              "$ref": "#/schemas/request/$defs/AgentPromptSubmitParams"
+            }
+          },
+          "required": [
+            "method",
+            "params"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "method": {
+              "const": "client.pane_insets.set",
+              "type": "string"
+            },
+            "params": {
+              "$ref": "#/schemas/request/$defs/ClientPaneInsetsSetParams"
             }
           },
           "required": [

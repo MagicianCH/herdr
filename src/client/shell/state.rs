@@ -278,6 +278,7 @@ pub(super) enum ClientShellMode {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum ClientShellOverlayKind {
+    PromptComposer,
     Onboarding,
     ProductAnnouncement,
     ReleaseNotes,
@@ -582,6 +583,7 @@ pub(super) struct ClientConfirmCloseOverlay {
 
 #[derive(Debug)]
 pub(super) enum ClientShellOverlay {
+    PromptComposer,
     Onboarding,
     ProductAnnouncement(crate::app::state::ProductAnnouncementState),
     ReleaseNotes(crate::app::state::ReleaseNotesState),
@@ -600,6 +602,7 @@ pub(super) enum ClientShellOverlay {
 impl ClientShellOverlay {
     pub(super) fn kind(&self) -> ClientShellOverlayKind {
         match self {
+            Self::PromptComposer => ClientShellOverlayKind::PromptComposer,
             Self::Onboarding => ClientShellOverlayKind::Onboarding,
             Self::ProductAnnouncement(_) => ClientShellOverlayKind::ProductAnnouncement,
             Self::ReleaseNotes(_) => ClientShellOverlayKind::ReleaseNotes,
@@ -619,6 +622,11 @@ impl ClientShellOverlay {
 
 #[derive(Debug)]
 pub(super) enum PendingEndpointKind {
+    PaneInsetsSet,
+    PromptSubmit {
+        target: super::prompt_composer::PromptTarget,
+        revision: u64,
+    },
     Generic,
     ProductAnnouncementDismiss {
         version: String,
@@ -763,6 +771,7 @@ pub(super) struct ClientInputContext {
     pub(super) popup_terminal_id: Option<String>,
     pub(super) popup_pending: bool,
     pub(super) retained_selection: bool,
+    pub(super) prompt_target: Option<super::prompt_composer::PromptTarget>,
 }
 
 type ClientInputLeases = crate::input::InputLeaseTable<u8, ClientInputContext, ClientInputTarget>;
@@ -858,6 +867,17 @@ pub(super) struct ClientCopyModeState {
 }
 
 pub(crate) struct ClientShellState {
+    pub(super) prompt_target: Option<super::prompt_composer::PromptTarget>,
+    pub(super) prompt_drafts:
+        HashMap<super::prompt_composer::PromptTarget, super::prompt_composer::PromptDraft>,
+    pub(super) prompt_background: Option<FrameData>,
+    pub(super) prompt_areas: Vec<(super::prompt_composer::PromptTarget, Rect)>,
+    pub(super) prompt_insets_dirty: bool,
+    pub(super) prompt_insets_in_flight: bool,
+    pub(super) prompt_insets_retry_at: Option<std::time::Instant>,
+    pub(super) prompt_terminal_override: bool,
+    pub(super) prompt_local_repaint: bool,
+    pub(super) prompt_resize_pending: bool,
     pub(super) machine_diagnostics: super::machine_diagnostics::MachineDiagnostics,
     pub(super) config: ClientShellConfig,
     pub(super) snapshot: Option<Box<ClientShellSnapshot>>,
@@ -1032,6 +1052,16 @@ impl ClientShellState {
         }
         Self {
             machine_diagnostics: Default::default(),
+            prompt_target: None,
+            prompt_drafts: HashMap::new(),
+            prompt_background: None,
+            prompt_areas: Vec::new(),
+            prompt_insets_dirty: false,
+            prompt_insets_in_flight: false,
+            prompt_insets_retry_at: None,
+            prompt_terminal_override: false,
+            prompt_local_repaint: false,
+            prompt_resize_pending: false,
             config,
             snapshot: None,
             active_snapshot_generation: None,
@@ -1238,6 +1268,16 @@ impl ClientShellState {
     }
 
     pub(super) fn reset_endpoint_projection(&mut self) {
+        self.interrupt_prompt_submissions();
+        self.prompt_target = None;
+        self.prompt_background = None;
+        self.prompt_areas.clear();
+        self.prompt_insets_dirty = true;
+        self.prompt_insets_in_flight = false;
+        self.prompt_insets_retry_at = None;
+        self.prompt_terminal_override = false;
+        self.prompt_local_repaint = false;
+        self.prompt_resize_pending = false;
         self.hits = ShellHitMap::default();
         self.pane_surface = None;
         self.pending_pane_surface = None;
@@ -1586,7 +1626,17 @@ impl ClientShellState {
                 Some(_) => {}
             }
         }
+        if self
+            .snapshot
+            .as_deref()
+            .is_some_and(|current| current.focused_tab_id != snapshot.focused_tab_id)
+        {
+            self.prompt_areas.clear();
+            self.prompt_background = None;
+            self.prompt_local_repaint = false;
+        }
         self.snapshot = Some(snapshot);
+        self.reconcile_prompt_focus();
         self.reconcile_pending_workspace_highlight();
         let pending_surface = self.pending_pane_surface.take();
         if let Some(surface) = pending_surface {
@@ -1612,6 +1662,7 @@ impl ClientShellState {
     }
 
     pub(crate) fn set_pane_surface(&mut self, surface: PaneSurfaceFrame) {
+        self.prompt_local_repaint = false;
         let Some(snapshot) = self.snapshot.as_ref() else {
             return;
         };
@@ -1641,6 +1692,14 @@ impl ClientShellState {
     }
 
     fn install_pane_surface(&mut self, mut surface: PaneSurfaceFrame, retain_future: bool) {
+        if self.prompt_resize_pending {
+            if let Some((cols, rows)) = self.last_composed_size {
+                let expected = self.surface_size(cols, rows);
+                if surface.frame.width == expected.cols && surface.frame.height == expected.rows {
+                    self.prompt_resize_pending = false;
+                }
+            }
+        }
         let Some(snapshot) = self.snapshot.as_ref() else {
             return;
         };
@@ -1681,7 +1740,11 @@ impl ClientShellState {
             self.navigate_workspace_id = None;
             if !matches!(
                 self.overlay.as_ref(),
-                Some(ClientShellOverlay::Onboarding | ClientShellOverlay::ProductAnnouncement(_))
+                Some(
+                    ClientShellOverlay::Onboarding
+                        | ClientShellOverlay::ProductAnnouncement(_)
+                        | ClientShellOverlay::PromptComposer
+                )
             ) {
                 self.overlay = self
                     .config

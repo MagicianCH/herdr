@@ -309,7 +309,15 @@ fn stable_scrollbar_gutter(
     (inner_rect, scrollbar_rect)
 }
 
-/// Resize every visible runtime in a tab to the geometry it would receive if the tab were selected.
+/// Reserve presentation space without changing the BSP pane frame or its neighbors.
+fn inset_content(mut area: Rect, bottom_rows: u16) -> Rect {
+    area.height = area
+        .height
+        .saturating_sub(bottom_rows.min(area.height.saturating_sub(3)));
+    area
+}
+
+/// Resize visible runtimes to the selected tab's connection-owned viewports.
 pub(super) fn resize_tab_panes(
     app: &AppState,
     terminal_runtimes: &TerminalRuntimeRegistry,
@@ -317,6 +325,7 @@ pub(super) fn resize_tab_panes(
     tab: &crate::workspace::Tab,
     area: Rect,
     cell_size: crate::kitty_graphics::HostCellSize,
+    bottom_insets: &std::collections::HashMap<PaneId, u16>,
 ) {
     let multi_pane = tab.layout.pane_count() > 1;
 
@@ -325,7 +334,10 @@ pub(super) fn resize_tab_panes(
         if let Some((terminal_id, rt)) =
             runtime_for_tab_pane(app, terminal_runtimes, workspace_index, tab, focused_id)
         {
-            let pane_inner = pane_inner_rect(area, zoomed_pane_borders(app, multi_pane));
+            let pane_inner = inset_content(
+                pane_inner_rect(area, zoomed_pane_borders(app, multi_pane)),
+                bottom_insets.get(&focused_id).copied().unwrap_or(0),
+            );
             let inner_rect = terminal_inner_rect(rt, pane_inner, app.pane_scrollbars);
             if !app.direct_attach_resize_locks.contains(terminal_id) {
                 rt.resize(
@@ -345,7 +357,10 @@ pub(super) fn resize_tab_panes(
         app.pane_gaps,
         app.pane_outer_borders,
     ) {
-        let pane_inner = pane_inner_rect(info.rect, info.borders);
+        let pane_inner = inset_content(
+            pane_inner_rect(info.rect, info.borders),
+            bottom_insets.get(&info.id).copied().unwrap_or(0),
+        );
 
         if let Some((terminal_id, rt)) =
             runtime_for_tab_pane(app, terminal_runtimes, workspace_index, tab, info.id)
@@ -372,6 +387,7 @@ pub(super) fn compute_pane_infos_for_tab(
     area: Rect,
     resize_panes: bool,
     cell_size: crate::kitty_graphics::HostCellSize,
+    bottom_insets: &std::collections::HashMap<PaneId, u16>,
 ) -> Vec<PaneInfo> {
     let Some(tab) = app
         .workspaces
@@ -386,7 +402,10 @@ pub(super) fn compute_pane_infos_for_tab(
     if tab.zoomed {
         let focused_id = tab.layout.focused();
         let borders = zoomed_pane_borders(app, multi_pane);
-        let pane_inner = pane_inner_rect(area, borders);
+        let pane_inner = inset_content(
+            pane_inner_rect(area, borders),
+            bottom_insets.get(&focused_id).copied().unwrap_or(0),
+        );
         let mut inner_rect = pane_inner;
         let mut scrollbar_rect = None;
         if let Some(rt) = app.runtime_for_pane_in_workspace(terminal_runtimes, ws_idx, focused_id) {
@@ -423,7 +442,10 @@ pub(super) fn compute_pane_infos_for_tab(
     );
 
     for info in &mut pane_infos {
-        let pane_inner = pane_inner_rect(info.rect, info.borders);
+        let pane_inner = inset_content(
+            pane_inner_rect(info.rect, info.borders),
+            bottom_insets.get(&info.id).copied().unwrap_or(0),
+        );
 
         let mut inner_rect = pane_inner;
         let mut scrollbar_rect = None;
@@ -477,6 +499,7 @@ fn compute_pane_infos(
         area,
         resize_panes,
         cell_size,
+        &std::collections::HashMap::new(),
     )
 }
 
